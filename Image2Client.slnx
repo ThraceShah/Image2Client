@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Image2Client.App/Image2Client.App.csproj" />
+    <Project Path="src/Image2Client.Core/Image2Client.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Image2Client.Tests/Image2Client.Tests.csproj" />
+  </Folder>
+</Solution>
