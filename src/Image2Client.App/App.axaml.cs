@@ -17,6 +17,7 @@ public sealed class App : Application
 {
     private SingleInstanceGuard? _singleInstanceGuard;
     private MainWindow? _mainWindow;
+    private TrayIcon? _trayIcon;
 
     public override void Initialize()
     {
@@ -67,7 +68,7 @@ public sealed class App : Application
             new FileDialogService(),
             config);
 
-        _mainWindow = new MainWindow(vm);
+        _mainWindow = new MainWindow(vm, ShutdownApplication);
         SetupTray();
 
         if (_singleInstanceGuard is not null)
@@ -104,18 +105,34 @@ public sealed class App : Application
         var show = new NativeMenuItem("Show");
         show.Click += (_, _) => _mainWindow.ShowAndFocus();
         var quit = new NativeMenuItem("Quit");
-        quit.Click += (_, _) => _mainWindow.Quit();
+        quit.Click += (_, _) => ShutdownApplication();
         var menu = new NativeMenu { Items = { show, quit } };
 
-        var tray = new TrayIcon
+        _trayIcon = new TrayIcon
         {
             Icon = AppIcons.WindowIcon,
             ToolTipText = "Image2Client",
             Menu = menu,
             IsVisible = true
         };
-        tray.Clicked += (_, _) => _mainWindow.ShowAndFocus();
-        TrayIcon.SetIcons(this, new TrayIcons { tray });
+        _trayIcon.Clicked += (_, _) => _mainWindow.ShowAndFocus();
+        TrayIcon.SetIcons(this, new TrayIcons { _trayIcon });
+    }
+
+    private void ShutdownApplication()
+    {
+        if (_trayIcon is not null)
+        {
+            _trayIcon.IsVisible = false;
+            TrayIcon.SetIcons(this, []);
+            _trayIcon.Dispose();
+            _trayIcon = null;
+        }
+
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.Shutdown();
+        }
     }
 }
 

@@ -22,6 +22,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private Window? _owner;
     private ConnectionGroupViewModel? _selectedGroup;
     private ModelOption? _selectedModel;
+    private ResolutionOption? _selectedResolutionOption;
     private string _apiKey = "";
     private bool _showAllModels;
     private string _prompt = "";
@@ -124,7 +125,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 _config.CurrentGroupId = value.Id;
                 LoadGroupModels(value.Model);
                 LoadGroupResolutionOptions(value.Model);
-                SelectedResolution = value.SelectedResolution;
+                SetSelectedResolution(value.SelectedResolution, save: false);
                 SelectedQualityOption = QualityOptions.FirstOrDefault(q => q.Value == value.SelectedQuality) ?? QualityOptions[0];
                 UseEditMode = value.UseEditMode;
                 SelectedModel = Models.FirstOrDefault(m => m.Id == value.SelectedModel);
@@ -203,31 +204,69 @@ public sealed class MainWindowViewModel : ObservableObject
     public string SelectedResolution
     {
         get => SelectedGroup?.SelectedResolution ?? AppConfig.DefaultResolution;
-        set
-        {
-            if (SelectedGroup is null) return;
-            SelectedGroup.SelectedResolution = value;
-            ResultAspectRatio = ParseAspectRatio(value);
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(SelectedResolutionOption));
-            _ = SaveQuietlyAsync();
-        }
+        set => SetSelectedResolution(value);
     }
 
     public ResolutionOption? SelectedResolutionOption
     {
-        get => ResolutionOptions.FirstOrDefault(x => !x.IsHeader && x.Value.Equals(SelectedResolution, StringComparison.OrdinalIgnoreCase));
+        get => _selectedResolutionOption;
         set
         {
-            if (value is null || value.IsHeader)
+            if (value is null)
             {
-                OnPropertyChanged();
+                SetProperty(ref _selectedResolutionOption, null);
                 return;
             }
 
-            SelectedResolution = value.Value;
-            OnPropertyChanged();
+            if (value.IsHeader)
+            {
+                SyncSelectedResolutionOption();
+                return;
+            }
+
+            if (SetProperty(ref _selectedResolutionOption, value))
+            {
+                SetSelectedResolution(value.Value, updateSelectedOption: false);
+            }
         }
+    }
+
+    private void SetSelectedResolution(string value, bool save = true, bool updateSelectedOption = true)
+    {
+        if (SelectedGroup is null)
+        {
+            return;
+        }
+
+        if (!ResolutionValidator.IsValidOption(value))
+        {
+            value = AppConfig.DefaultResolution;
+        }
+
+        if (SelectedGroup.SelectedResolution != value)
+        {
+            SelectedGroup.SelectedResolution = value;
+        }
+
+        ResultAspectRatio = ParseAspectRatio(value);
+        OnPropertyChanged(nameof(SelectedResolution));
+
+        if (updateSelectedOption)
+        {
+            SyncSelectedResolutionOption();
+        }
+
+        if (save)
+        {
+            _ = SaveQuietlyAsync();
+        }
+    }
+
+    private void SyncSelectedResolutionOption()
+    {
+        var option = ResolutionOptions.FirstOrDefault(x =>
+            !x.IsHeader && x.Value.Equals(SelectedResolution, StringComparison.OrdinalIgnoreCase));
+        SetProperty(ref _selectedResolutionOption, option, nameof(SelectedResolutionOption));
     }
 
     public QualityOption? SelectedQualityOption
@@ -622,7 +661,7 @@ public sealed class MainWindowViewModel : ObservableObject
         {
             ResolutionOptions.Add(option);
         }
-        OnPropertyChanged(nameof(SelectedResolutionOption));
+        SyncSelectedResolutionOption();
     }
 
     private void TrimReferenceImagesForModel()
@@ -676,7 +715,7 @@ public sealed class MainWindowViewModel : ObservableObject
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        yield return Header("常用");
+        yield return Header("Common");
         foreach (var value in TakeKnown(remaining,
                      "auto",
                      "2048x1152",
@@ -688,7 +727,7 @@ public sealed class MainWindowViewModel : ObservableObject
                      "1024x1024",
                      "2048x2048"))
         {
-            yield return Option(value, "常用");
+            yield return Option(value, "Common");
         }
 
         foreach (var group in remaining
@@ -780,14 +819,14 @@ public sealed class MainWindowViewModel : ObservableObject
 
         var continueButton = new Button
         {
-            Content = "继续生成",
+            Content = "Continue",
             MinWidth = 96,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center
         };
         var cancelButton = new Button
         {
-            Content = "取消",
+            Content = "Cancel",
             MinWidth = 82,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center
@@ -806,14 +845,14 @@ public sealed class MainWindowViewModel : ObservableObject
                 {
                     new TextBlock
                     {
-                        Text = "gpt-image-2 不能使用真正的 Edit 模式",
+                        Text = "gpt-image-2 does not support true edit mode",
                         FontSize = 18,
                         FontWeight = FontWeight.SemiBold,
                         Foreground = Brushes.Black
                     },
                     new TextBlock
                     {
-                        Text = "稳如狗的 gpt-image-2 目前不会走 /v1/images/edits。继续生成时会改用参考图生成路径，图片会被尽量参考，但不会像 gpt-image-1 的真正 Edit 模式那样强约束原图结构。想要更贴近参考图，建议选择 gpt-image-1 或 gpt-image-1.5。",
+                        Text = "gpt-image-2 currently cannot use /v1/images/edits. If you continue, Image2Client will use the reference-generation path instead. The image will be used as guidance, but it will not preserve the original structure as tightly as true edit mode. For closer reference matching, use gpt-image-1 or gpt-image-1.5.",
                         TextWrapping = TextWrapping.Wrap,
                         Foreground = new SolidColorBrush(Color.FromRgb(68, 76, 88)),
                         LineHeight = 20

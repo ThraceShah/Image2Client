@@ -72,6 +72,33 @@ public sealed class GroupPreferencePersistenceTests
         Assert.True(store.SaveCount > 0);
     }
 
+    [Fact]
+    public void SelectingResolutionOption_UpdatesViewModelAndConfig()
+    {
+        var config = new AppConfig();
+        var group = new ConnectionGroup
+        {
+            Id = "default",
+            Name = "Default",
+            BaseUrl = "https://api.openai.com"
+        };
+        config.Groups = [group];
+        config.CurrentGroupId = group.Id;
+        group.CustomResolutions.Add("2048x2048");
+        var vm = new MainWindowViewModel(
+            new MemoryConfigStore(config),
+            new FakeImageClient([]),
+            new FakeFileDialogService(),
+            config);
+
+        var option = vm.ResolutionOptions.Single(x => x.Value == "2048x2048");
+        vm.SelectedResolutionOption = option;
+
+        Assert.Same(option, vm.SelectedResolutionOption);
+        Assert.Equal("2048x2048", vm.SelectedResolution);
+        Assert.Equal("2048x2048", group.SelectedResolution);
+    }
+
     private sealed class MemoryConfigStore(AppConfig config) : IConfigStore
     {
         public int SaveCount { get; private set; }

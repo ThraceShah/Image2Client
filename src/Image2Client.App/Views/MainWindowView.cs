@@ -409,7 +409,7 @@ public sealed class MainWindowView(MainWindowViewModel viewModel) : ViewBase<Mai
                         },
                         new TextBlock
                         {
-                            Text = "正在生成图片",
+                            Text = "Generating image",
                             FontSize = 18,
                             FontWeight = FontWeight.SemiBold,
                             Foreground = Ui.Text,
@@ -417,7 +417,7 @@ public sealed class MainWindowView(MainWindowViewModel viewModel) : ViewBase<Mai
                         },
                         new TextBlock
                         {
-                            Text = "请耐心等待，生成完成前不要重复点击或切换参数。",
+                            Text = "Please wait and avoid repeated clicks or parameter changes until generation finishes.",
                             FontSize = 13,
                             Foreground = Ui.MutedText,
                             TextWrapping = TextWrapping.Wrap,

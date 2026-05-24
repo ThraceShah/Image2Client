@@ -10,11 +10,13 @@ namespace Image2Client.App;
 public sealed class MainWindow : Window
 {
     private readonly MainWindowViewModel _viewModel;
+    private readonly Action _quitApplication;
     private bool _forceClose;
 
-    public MainWindow(MainWindowViewModel viewModel)
+    public MainWindow(MainWindowViewModel viewModel, Action quitApplication)
     {
         _viewModel = viewModel;
+        _quitApplication = quitApplication;
         _viewModel.AttachOwner(this);
         DataContext = viewModel;
         Title = "Image2Client";
@@ -37,7 +39,7 @@ public sealed class MainWindow : Window
     public void Quit()
     {
         _forceClose = true;
-        Close();
+        _quitApplication();
     }
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
