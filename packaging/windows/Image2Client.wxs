@@ -1,26 +1,91 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Image2Client"
            Manufacturer="Image2Client"
            Version="1.0.0"
-           UpgradeCode="7f9088cb-9fa0-4a64-8cb5-a59d44d80c1e">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Image2Client is already installed." />
+           UpgradeCode="7f9088cb-9fa0-4a64-8cb5-a59d44d80c1e"
+           Scope="perUser">
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Image2Client is already installed." />
     <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="ProductIcon" SourceFile="src\Image2Client.App\Assets\AppIcon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
+    <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />
+    <SetProperty Id="ARPNOMODIFY" Value="1" After="InstallValidate" Sequence="execute" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Image2Client" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="LaunchApplication"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]Image2Client.exe&quot;"
+                  Impersonate="yes"
+                  Return="asyncNoWait" />
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="ExitDialog"
+               Control="Finish"
+               Event="DoAction"
+               Value="LaunchApplication"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+
+    <Property Id="INSTALLFOLDER">
+      <RegistrySearch Id="PreviousInstallDir"
+                      Root="HKCU"
+                      Key="Software\Image2Client\Image2Client"
+                      Name="InstallDir"
+                      Type="raw" />
+    </Property>
 
     <Feature Id="Main" Title="Image2Client" Level="1">
       <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="RegistryEntries" />
+      <ComponentRef Id="StartMenuShortcut" />
     </Feature>
   </Package>
 
   <Fragment>
-    <StandardDirectory Id="ProgramFilesFolder">
-      <Directory Id="InstallFolder" Name="Image2Client" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="LocalProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Image2Client" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Image2Client" />
     </StandardDirectory>
   </Fragment>
 
   <Fragment>
-    <ComponentGroup Id="AppFiles" Directory="InstallFolder">
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
       <Files Include="$(var.PublishDir)\**" />
     </ComponentGroup>
+
+    <Component Id="RegistryEntries" Directory="INSTALLFOLDER" Guid="*">
+      <RegistryKey Root="HKCU" Key="Software\Image2Client\Image2Client">
+        <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+      </RegistryKey>
+      <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+      <RemoveFolder Id="RemoveLocalProgramsFolder" Directory="LocalProgramsFolder" On="uninstall" />
+    </Component>
+
+    <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="*">
+      <Shortcut Id="ApplicationStartMenuShortcut"
+                Name="Image2Client"
+                Description="Runs Image2Client"
+                Target="[INSTALLFOLDER]Image2Client.exe"
+                Icon="ProductIcon"
+                WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+      <RegistryValue Root="HKCU"
+                     Key="Software\Image2Client\Image2Client"
+                     Name="StartMenuShortcut"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+    </Component>
   </Fragment>
 </Wix>

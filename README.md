@@ -42,4 +42,10 @@ Windows remote build:
 scripts/windows-remote-build.sh win-x64
 ```
 
-The remote Windows machine must have .NET SDK 10 on `PATH`. If WiX CLI is on `PATH`, the script also creates an MSI from `packaging/windows/Image2Client.wxs`.
+The remote Windows machine must have .NET SDK 10 and WiX CLI on `PATH`.
+
+Local Windows MSI build:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows-msi.ps1 -Rid win-x64
+```

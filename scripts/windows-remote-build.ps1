@@ -32,29 +32,8 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
 
 Push-Location $Workspace
 try {
-    & $Dotnet restore Image2Client.slnx
-    if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed with exit code $LASTEXITCODE." }
-    & $Dotnet test Image2Client.slnx -c $Configuration --no-restore
-    if ($LASTEXITCODE -ne 0) { throw "dotnet test failed with exit code $LASTEXITCODE." }
-
-    $publishDir = Join-Path $Workspace "artifacts\publish\$Rid"
-    & $Dotnet publish src\Image2Client.App\Image2Client.App.csproj `
-        -c $Configuration `
-        -r $Rid `
-        --self-contained true `
-        -p:PublishAot=true `
-        -o $publishDir
-    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE." }
-
-    if (Get-Command wix -ErrorAction SilentlyContinue) {
-        $msiDir = Join-Path $Workspace "artifacts\msi"
-        New-Item -ItemType Directory -Force -Path $msiDir | Out-Null
-        wix build packaging\windows\Image2Client.wxs `
-            -d PublishDir=$publishDir `
-            -o (Join-Path $msiDir "Image2Client-$Rid.msi")
-    } else {
-        Write-Warning "WiX CLI was not found on PATH; MSI generation skipped."
-    }
+    & .\scripts\build-windows-msi.ps1 -Rid $Rid -Configuration $Configuration
+    if ($LASTEXITCODE -ne 0) { throw "Windows MSI build failed with exit code $LASTEXITCODE." }
 }
 finally {
     Pop-Location
