@@ -128,7 +128,7 @@ public sealed class MainWindowView(MainWindowViewModel viewModel) : ViewBase<Mai
             Foreground = item?.IsHeader == true ? Ui.MutedText : Ui.Text,
             Margin = item?.IsHeader == true ? new Thickness(0, 6, 0, 2) : new Thickness(0, 1),
             IsHitTestVisible = item?.IsHeader != true
-        }, true);
+        }, false);
         sizeColumn.Children.Add(resolution);
         var qualityColumn = new StackPanel { Spacing = 4 };
         qualityColumn.Children.Add(Ui.SidebarLabel("Quality"));
