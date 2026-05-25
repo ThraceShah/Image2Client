@@ -220,7 +220,7 @@ public sealed class MainWindowViewModel : ObservableObject
 
             if (value.IsHeader)
             {
-                SyncSelectedResolutionOption();
+                OnPropertyChanged(nameof(SelectedResolutionOption));
                 return;
             }
 
