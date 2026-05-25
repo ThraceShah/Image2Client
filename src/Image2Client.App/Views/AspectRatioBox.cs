@@ -8,6 +8,11 @@ public sealed class AspectRatioBox : Decorator
     public static readonly StyledProperty<double> AspectRatioProperty =
         AvaloniaProperty.Register<AspectRatioBox, double>(nameof(AspectRatio), 1.0);
 
+    static AspectRatioBox()
+    {
+        AspectRatioProperty.Changed.AddClassHandler<AspectRatioBox>((box, _) => box.InvalidateMeasure());
+    }
+
     public double AspectRatio
     {
         get => GetValue(AspectRatioProperty);

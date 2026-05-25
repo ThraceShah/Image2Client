@@ -99,6 +99,81 @@ public sealed class GroupPreferencePersistenceTests
         Assert.Equal("2048x2048", group.SelectedResolution);
     }
 
+    [Fact]
+    public void SelectingResolutionOption_UpdatesResultAspectRatio()
+    {
+        var config = new AppConfig();
+        var group = new ConnectionGroup
+        {
+            Id = "default",
+            Name = "Default",
+            BaseUrl = "https://api.openai.com",
+            SelectedResolution = "1024x1024"
+        };
+        config.Groups = [group];
+        config.CurrentGroupId = group.Id;
+        var vm = new MainWindowViewModel(
+            new MemoryConfigStore(config),
+            new FakeImageClient([]),
+            new FakeFileDialogService(),
+            config);
+
+        // Verify initial aspect ratio is 1.0 (1024x1024 is square)
+        Assert.Equal(1.0, vm.ResultAspectRatio, precision: 3);
+
+        // Select a wide resolution (2048x1152 = 16:9)
+        var wideOption = vm.ResolutionOptions.First(x => x.Value == "2048x1152");
+        vm.SelectedResolutionOption = wideOption;
+
+        Assert.Equal("2048x1152", vm.SelectedResolution);
+        Assert.Equal(2048.0 / 1152.0, vm.ResultAspectRatio, precision: 3);
+
+        // Select a tall resolution (1152x2048 = 9:16)
+        var tallOption = vm.ResolutionOptions.First(x => x.Value == "1152x2048");
+        vm.SelectedResolutionOption = tallOption;
+
+        Assert.Equal("1152x2048", vm.SelectedResolution);
+        Assert.Equal(1152.0 / 2048.0, vm.ResultAspectRatio, precision: 3);
+
+        // Select auto: aspect ratio should reset to 1.0
+        var autoOption = vm.ResolutionOptions.First(x => x.Value == "auto");
+        vm.SelectedResolutionOption = autoOption;
+
+        Assert.Equal("auto", vm.SelectedResolution);
+        Assert.Equal(1.0, vm.ResultAspectRatio, precision: 3);
+    }
+
+    [Fact]
+    public void SelectingResolutionOption_FiresPropertyChangedForSelectedResolution()
+    {
+        var config = new AppConfig();
+        var group = new ConnectionGroup
+        {
+            Id = "default",
+            Name = "Default",
+            BaseUrl = "https://api.openai.com",
+            SelectedResolution = "auto"
+        };
+        config.Groups = [group];
+        config.CurrentGroupId = group.Id;
+        var vm = new MainWindowViewModel(
+            new MemoryConfigStore(config),
+            new FakeImageClient([]),
+            new FakeFileDialogService(),
+            config);
+
+        var changedProperties = new List<string?>();
+        vm.PropertyChanged += (_, e) => changedProperties.Add(e.PropertyName);
+
+        // 2048x1152 is 16:9, aspect ratio differs from auto (1.0)
+        var option = vm.ResolutionOptions.First(x => x.Value == "2048x1152");
+        vm.SelectedResolutionOption = option;
+
+        Assert.Contains("SelectedResolutionOption", changedProperties);
+        Assert.Contains("SelectedResolution", changedProperties);
+        Assert.Contains("ResultAspectRatio", changedProperties);
+    }
+
     private sealed class MemoryConfigStore(AppConfig config) : IConfigStore
     {
         public int SaveCount { get; private set; }
