@@ -1,6 +1,7 @@
 using Image2Client.App.Services;
 using Image2Client.App.ViewModels;
 using Image2Client.Core.Configuration;
+using Image2Client.Core.History;
 using Image2Client.Core.OpenAI;
 using Avalonia.Controls;
 
@@ -21,7 +22,8 @@ public sealed class ReferenceImageFlowTests
             new MemoryConfigStore(config),
             new FakeImageClient(),
             new FakeFileDialogService(),
-            config);
+            config,
+            new HistoryStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))));
 
         await vm.AddReferenceImagePathsForTestingAsync([imagePath]);
 

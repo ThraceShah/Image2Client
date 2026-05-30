@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Image2Client.App.Services;
 using Image2Client.App.ViewModels;
 using Image2Client.Core.Configuration;
+using Image2Client.Core.History;
 using Image2Client.Core.OpenAI;
 using Image2Client.Core.SingleInstance;
 
@@ -66,7 +67,8 @@ public sealed class App : Application
             configStore,
             new OpenAiImageClient(new HttpClient { Timeout = TimeSpan.FromMinutes(5) }),
             new FileDialogService(),
-            config);
+            config,
+            new HistoryStore(paths.HistoryDirectory));
 
         _mainWindow = new MainWindow(vm, ShutdownApplication);
         SetupTray();

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -6,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Image2Client.App.Services;
 using Image2Client.Core.Configuration;
+using Image2Client.Core.History;
 using Image2Client.Core.Images;
 using Image2Client.Core.OpenAI;
 
@@ -17,6 +19,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly IOpenAiImageClient _imageClient;
     private readonly IFileDialogService _fileDialogService;
     private readonly AppConfig _config;
+    private readonly HistoryStore _historyStore;
     private readonly List<AiModel> _allModels = [];
     private CancellationTokenSource? _generationCts;
     private Window? _owner;
@@ -29,6 +32,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _customResolution = "";
     private string _status = "Ready.";
     private bool _isBusy;
+    private bool _isHistoryOpen;
     private byte[]? _generatedBytes;
     private Bitmap? _generatedPreview;
     private double _resultAspectRatio = 1.0;
@@ -37,12 +41,14 @@ public sealed class MainWindowViewModel : ObservableObject
         IConfigStore configStore,
         IOpenAiImageClient imageClient,
         IFileDialogService fileDialogService,
-        AppConfig config)
+        AppConfig config,
+        HistoryStore historyStore)
     {
         _configStore = configStore;
         _imageClient = imageClient;
         _fileDialogService = fileDialogService;
         _config = config;
+        _historyStore = historyStore;
 
         Groups = new ObservableCollection<ConnectionGroupViewModel>(
             _config.Groups.Select(g => new ConnectionGroupViewModel(g)));
@@ -65,9 +71,19 @@ public sealed class MainWindowViewModel : ObservableObject
         GenerateCommand = new AsyncCommand(GenerateAsync, CanGenerate);
         CancelCommand = new RelayCommand(_ => CancelGeneration(), _ => IsBusy);
         SaveImageCommand = new AsyncCommand(SaveImageAsync, () => GeneratedBytes is not null);
+        ToggleHistoryCommand = new RelayCommand(_ => IsHistoryOpen = !IsHistoryOpen);
+        DeleteHistoryEntryCommand = new RelayCommand(obj => _ = DeleteHistoryEntryAsync(obj as HistoryEntryViewModel));
+        DeleteSelectedHistoryEntriesCommand = new AsyncCommand(DeleteSelectedHistoryEntriesAsync, () => HasSelectedHistoryEntries);
+        ClearHistoryCommand = new AsyncCommand(ClearHistoryAsync);
+        RegenerateFromHistoryCommand = new RelayCommand(
+            obj => _ = RegenerateFromHistoryAsync(obj as HistoryEntryViewModel),
+            _ => !IsBusy);
 
         SelectedGroup = Groups.FirstOrDefault(g => g.Id == _config.CurrentGroupId) ?? Groups.First();
         SelectedQualityOption = QualityOptions.First(q => q.Value == SelectedGroup.SelectedQuality);
+
+        HistoryEntries = [];
+        _ = LoadHistoryAsync();
     }
 
     public ObservableCollection<ConnectionGroupViewModel> Groups { get; }
@@ -86,6 +102,21 @@ public sealed class MainWindowViewModel : ObservableObject
     public AsyncCommand GenerateCommand { get; }
     public RelayCommand CancelCommand { get; }
     public AsyncCommand SaveImageCommand { get; }
+    public RelayCommand ToggleHistoryCommand { get; }
+    public RelayCommand DeleteHistoryEntryCommand { get; }
+    public AsyncCommand DeleteSelectedHistoryEntriesCommand { get; }
+    public AsyncCommand ClearHistoryCommand { get; }
+    public RelayCommand RegenerateFromHistoryCommand { get; }
+
+    public ObservableCollection<HistoryEntryViewModel> HistoryEntries { get; }
+
+    public bool IsHistoryOpen
+    {
+        get => _isHistoryOpen;
+        set => SetProperty(ref _isHistoryOpen, value);
+    }
+
+    public bool HasSelectedHistoryEntries => HistoryEntries.Any(e => e.IsSelected);
 
     public bool MinimizeToTrayOnClose
     {
@@ -326,6 +357,7 @@ public sealed class MainWindowViewModel : ObservableObject
             {
                 CancelCommand.RaiseCanExecuteChanged();
                 GenerateCommand.RaiseCanExecuteChanged();
+                RegenerateFromHistoryCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -507,6 +539,7 @@ public sealed class MainWindowViewModel : ObservableObject
             await using var stream = new MemoryStream(generated.Bytes);
             GeneratedPreview = new Bitmap(stream);
             ResultAspectRatio = GeneratedPreview.Size.Width / Math.Max(1, GeneratedPreview.Size.Height);
+            await SaveHistoryEntryAsync(generated.Bytes, generated.MimeType, validation.Paths, _generationCts.Token);
             Status = "Image generated.";
         }
         catch (OperationCanceledException)
@@ -683,6 +716,167 @@ public sealed class MainWindowViewModel : ObservableObject
         }
 
         ReferenceImages.Clear();
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        try
+        {
+            var entries = await _historyStore.LoadAsync();
+            foreach (var entry in entries)
+            {
+                AddHistoryEntryToCollection(entry);
+            }
+        }
+        catch (Exception ex)
+        {
+            Status = $"Failed to load history: {ex.Message}";
+        }
+    }
+
+    private void AddHistoryEntryToCollection(HistoryEntry entry)
+    {
+        var vm = new HistoryEntryViewModel(entry, _historyStore.HistoryDirectory);
+        vm.PropertyChanged += OnHistoryEntryPropertyChanged;
+        HistoryEntries.Add(vm);
+    }
+
+    private void OnHistoryEntryPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(HistoryEntryViewModel.IsSelected))
+        {
+            OnPropertyChanged(nameof(HasSelectedHistoryEntries));
+            DeleteSelectedHistoryEntriesCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    private async Task SaveHistoryEntryAsync(
+        byte[] resultBytes,
+        string mimeType,
+        IReadOnlyList<string> refPaths,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var entry = await _historyStore.SaveEntryAsync(
+                Prompt.Trim(),
+                SelectedModel!.Id,
+                SelectedResolution,
+                SelectedGroup!.SelectedQuality,
+                UseEditMode,
+                SelectedGroup.Name,
+                SelectedGroup.BaseUrl,
+                resultBytes,
+                mimeType,
+                refPaths,
+                cancellationToken);
+
+            var entryVm = new HistoryEntryViewModel(entry, _historyStore.HistoryDirectory);
+            entryVm.PropertyChanged += OnHistoryEntryPropertyChanged;
+            HistoryEntries.Insert(0, entryVm);
+        }
+        catch (Exception ex)
+        {
+            Status = $"History save failed: {ex.Message}";
+        }
+    }
+
+    private async Task DeleteHistoryEntryAsync(HistoryEntryViewModel? entry)
+    {
+        if (entry is null) return;
+        try
+        {
+            await _historyStore.DeleteEntryAsync(entry.Entry.Id);
+            entry.PropertyChanged -= OnHistoryEntryPropertyChanged;
+            HistoryEntries.Remove(entry);
+            entry.DisposeThumbnail();
+            OnPropertyChanged(nameof(HasSelectedHistoryEntries));
+            DeleteSelectedHistoryEntriesCommand.RaiseCanExecuteChanged();
+        }
+        catch (Exception ex)
+        {
+            Status = $"Failed to delete history entry: {ex.Message}";
+        }
+    }
+
+    private async Task DeleteSelectedHistoryEntriesAsync(CancellationToken cancellationToken)
+    {
+        var selected = HistoryEntries.Where(e => e.IsSelected).ToList();
+        if (selected.Count == 0) return;
+        try
+        {
+            await _historyStore.DeleteEntriesAsync(selected.Select(e => e.Entry.Id), cancellationToken);
+            foreach (var entry in selected)
+            {
+                entry.PropertyChanged -= OnHistoryEntryPropertyChanged;
+                HistoryEntries.Remove(entry);
+                entry.DisposeThumbnail();
+            }
+
+            OnPropertyChanged(nameof(HasSelectedHistoryEntries));
+            DeleteSelectedHistoryEntriesCommand.RaiseCanExecuteChanged();
+        }
+        catch (Exception ex)
+        {
+            Status = $"Failed to delete selected history: {ex.Message}";
+        }
+    }
+
+    private async Task ClearHistoryAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _historyStore.ClearAllAsync(cancellationToken);
+            foreach (var entry in HistoryEntries)
+            {
+                entry.PropertyChanged -= OnHistoryEntryPropertyChanged;
+                entry.DisposeThumbnail();
+            }
+
+            HistoryEntries.Clear();
+            OnPropertyChanged(nameof(HasSelectedHistoryEntries));
+            DeleteSelectedHistoryEntriesCommand.RaiseCanExecuteChanged();
+        }
+        catch (Exception ex)
+        {
+            Status = $"Failed to clear history: {ex.Message}";
+        }
+    }
+
+    private async Task RegenerateFromHistoryAsync(HistoryEntryViewModel? entry)
+    {
+        if (entry is null) return;
+
+        Prompt = entry.Entry.Prompt;
+        UseEditMode = entry.Entry.UseEditMode;
+        SelectedResolution = entry.Entry.Resolution;
+        SelectedQualityOption = QualityOptions.FirstOrDefault(q => q.Value == entry.Entry.Quality) ?? QualityOptions[0];
+
+        var modelMatch = Models.FirstOrDefault(m => m.Id == entry.Entry.ModelId);
+        if (modelMatch is not null)
+        {
+            SelectedModel = modelMatch;
+        }
+
+        ClearReferenceImages();
+        foreach (var refPath in entry.ReferenceImagePaths.Where(File.Exists))
+        {
+            ReferenceImages.Add(new ReferenceImageItem(refPath));
+        }
+
+        IsHistoryOpen = false;
+
+        if (CanGenerate())
+        {
+            Status = "Re-generating from history...";
+            await GenerateAsync(CancellationToken.None);
+        }
+        else
+        {
+            Status = modelMatch is null
+                ? $"Parameters restored. Model \"{entry.Entry.ModelId}\" is not in the current group — select it and click Generate."
+                : "Parameters restored. Click Generate to re-run.";
+        }
     }
 
     private async Task SaveQuietlyAsync()

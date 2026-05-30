@@ -8,6 +8,7 @@ using Avalonia.Markup.Declarative;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Image2Client.App.ViewModels;
+using System.ComponentModel;
 
 namespace Image2Client.App.Views;
 
@@ -25,7 +26,12 @@ public sealed class MainWindowView(MainWindowViewModel viewModel) : ViewBase<Mai
         };
 
         content.Children.Add(BuildSettingsPane().Col(0).Row(0));
-        content.Children.Add(BuildWorkspace().Col(1).Row(0));
+
+        var workspaceWithHistory = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto") };
+        workspaceWithHistory.Children.Add(BuildWorkspace().Col(0));
+        workspaceWithHistory.Children.Add(BuildHistoryPanel().Col(1));
+        content.Children.Add(workspaceWithHistory.Col(1).Row(0));
+
         content.Children.Add(BuildStatusBar().Col(0).ColSpan(2).Row(1));
 
         var root = new Grid { Background = Ui.PageBackground };
@@ -193,6 +199,7 @@ public sealed class MainWindowView(MainWindowViewModel viewModel) : ViewBase<Mai
             HorizontalAlignment = HorizontalAlignment.Right
         };
         actions.Children.Add(Ui.CommandButton<MainWindowViewModel>("Cancel", x => x.CancelCommand));
+        actions.Children.Add(Ui.CommandButton<MainWindowViewModel>("History", x => x.ToggleHistoryCommand));
         actions.Children.Add(Ui.CommandButton<MainWindowViewModel>("Generate", x => x.GenerateCommand, primary: true));
         panel.Children.Add(actions.Col(1).Row(0));
 
@@ -371,6 +378,166 @@ public sealed class MainWindowView(MainWindowViewModel viewModel) : ViewBase<Mai
         });
         thumb.Children.Add(remove);
         return thumb;
+    }
+
+    private Control BuildHistoryPanel()
+    {
+        var header = new Grid
+        {
+            ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"),
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        header.Children.Add(Ui.SidebarTitle("History").Col(0));
+        header.Children.Add(Ui.CommandButton<MainWindowViewModel>("Clear All", x => x.ClearHistoryCommand, sidebar: true).Col(1));
+
+        var itemsControl = new ItemsControl();
+        itemsControl._setCompiledBinding(ItemsControl.ItemsSourceProperty, (MainWindowViewModel x) => x.HistoryEntries);
+        itemsControl.ItemTemplate = new FuncDataTemplate<HistoryEntryViewModel>(
+            (item, _) => BuildHistoryEntryCard(item), false);
+
+        var scroll = new ScrollViewer
+        {
+            Content = itemsControl,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+
+        var toolbar = new Grid
+        {
+            ColumnDefinitions = ColumnDefinitions.Parse("*,Auto"),
+            Margin = new Thickness(0, 6, 0, 0)
+        };
+        toolbar._setCompiledBinding(Visual.IsVisibleProperty, (MainWindowViewModel x) => x.HasSelectedHistoryEntries);
+        toolbar.Children.Add(Ui.CommandButton<MainWindowViewModel>(
+            "Delete Selected", x => x.DeleteSelectedHistoryEntriesCommand, sidebar: true).Col(1));
+
+        var inner = new Grid { RowDefinitions = RowDefinitions.Parse("Auto,*,Auto") };
+        inner.Children.Add(header.Row(0));
+        inner.Children.Add(scroll.Row(1));
+        inner.Children.Add(toolbar.Row(2));
+
+        var panel = new Border
+        {
+            Width = 284,
+            BorderBrush = Ui.Border,
+            BorderThickness = new Thickness(1, 0, 0, 0),
+            Padding = new Thickness(10, 0, 0, 0),
+            Background = Ui.SidebarBackground,
+            Child = inner
+        };
+        panel._setCompiledBinding(Visual.IsVisibleProperty, (MainWindowViewModel x) => x.IsHistoryOpen);
+        return panel;
+    }
+
+    private Control BuildHistoryEntryCard(HistoryEntryViewModel? item)
+    {
+        if (item is null) return new Border();
+
+        var thumb = new Border
+        {
+            Width = 64,
+            Height = 48,
+            CornerRadius = new CornerRadius(5),
+            ClipToBounds = true,
+            Background = new SolidColorBrush(Color.FromRgb(229, 234, 240)),
+            BorderBrush = Ui.Border,
+            BorderThickness = new Thickness(1),
+            Child = new Image
+            {
+                Source = item.Thumbnail,
+                Stretch = Stretch.UniformToFill,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            }
+        };
+
+        var check = new CheckBox
+        {
+            IsChecked = item.IsSelected,
+            VerticalAlignment = VerticalAlignment.Center,
+            MinHeight = 0,
+            Padding = new Thickness(4, 0, 0, 0)
+        };
+        check.IsCheckedChanged += (_, _) => item.IsSelected = check.IsChecked == true;
+        item.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(HistoryEntryViewModel.IsSelected) && check.IsChecked != item.IsSelected)
+                check.IsChecked = item.IsSelected;
+        };
+
+        var regenBtn = Ui.SmallButton("\u21ba");
+        regenBtn.Command = new RelayCommand(_ =>
+        {
+            if (DataContext is MainWindowViewModel vm)
+                vm.RegenerateFromHistoryCommand.Execute(item);
+        });
+
+        var deleteBtn = Ui.SmallButton("\u00d7");
+        deleteBtn.Command = new RelayCommand(_ =>
+        {
+            if (DataContext is MainWindowViewModel vm)
+                vm.DeleteHistoryEntryCommand.Execute(item);
+        });
+
+        var topRow = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto,Auto"), ColumnSpacing = 3 };
+        topRow.Children.Add(check.Col(0));
+        topRow.Children.Add(regenBtn.Col(1));
+        topRow.Children.Add(deleteBtn.Col(2));
+
+        var promptText = new TextBlock
+        {
+            Text = item.PromptPreview,
+            FontSize = 12,
+            Foreground = Ui.Text,
+            TextWrapping = TextWrapping.Wrap,
+            MaxLines = 2,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(0, 2, 0, 1)
+        };
+
+        var modelText = new TextBlock
+        {
+            Text = item.ModelLabel,
+            FontSize = 11,
+            Foreground = Ui.MutedText,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        var bottomRow = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("*,Auto") };
+        bottomRow.Children.Add(new TextBlock
+        {
+            Text = item.ParamsLabel,
+            FontSize = 11,
+            Foreground = Ui.MutedText
+        }.Col(0));
+        bottomRow.Children.Add(new TextBlock
+        {
+            Text = item.TimeLabel,
+            FontSize = 11,
+            Foreground = Ui.MutedText,
+            HorizontalAlignment = HorizontalAlignment.Right
+        }.Col(1));
+
+        var meta = new StackPanel { Spacing = 1, Margin = new Thickness(6, 0, 0, 0) };
+        meta.Children.Add(topRow);
+        meta.Children.Add(promptText);
+        meta.Children.Add(modelText);
+        meta.Children.Add(bottomRow);
+
+        var cardContent = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*") };
+        cardContent.Children.Add(thumb.Col(0));
+        cardContent.Children.Add(meta.Col(1));
+
+        return new Border
+        {
+            BorderBrush = Ui.Border,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(7, 6),
+            Margin = new Thickness(0, 0, 0, 6),
+            Background = Ui.PanelBackground,
+            Child = cardContent
+        };
     }
 
     private Control BuildBusyOverlay()

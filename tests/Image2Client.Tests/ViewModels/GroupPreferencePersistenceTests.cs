@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Image2Client.App.Services;
 using Image2Client.App.ViewModels;
 using Image2Client.Core.Configuration;
+using Image2Client.Core.History;
 using Image2Client.Core.OpenAI;
 
 namespace Image2Client.Tests.ViewModels;
@@ -41,7 +42,8 @@ public sealed class GroupPreferencePersistenceTests
 
         var store = new MemoryConfigStore(config);
         var client = new FakeImageClient([new AiModel("gpt-image-1.5", "test"), new AiModel("gpt-image-2", "test")]);
-        var vm = new MainWindowViewModel(store, client, new FakeFileDialogService(), config);
+        var vm = new MainWindowViewModel(store, client, new FakeFileDialogService(), config,
+            new HistoryStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))));
 
         Assert.Equal("gpt-image-1", vm.SelectedModel?.Id);
         Assert.Contains(vm.ResolutionOptions, x => x.Value == "2048x2048");
@@ -89,7 +91,8 @@ public sealed class GroupPreferencePersistenceTests
             new MemoryConfigStore(config),
             new FakeImageClient([]),
             new FakeFileDialogService(),
-            config);
+            config,
+            new HistoryStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))));
 
         var option = vm.ResolutionOptions.Single(x => x.Value == "2048x2048");
         vm.SelectedResolutionOption = option;
@@ -116,7 +119,8 @@ public sealed class GroupPreferencePersistenceTests
             new MemoryConfigStore(config),
             new FakeImageClient([]),
             new FakeFileDialogService(),
-            config);
+            config,
+            new HistoryStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))));
 
         // Verify initial aspect ratio is 1.0 (1024x1024 is square)
         Assert.Equal(1.0, vm.ResultAspectRatio, precision: 3);
@@ -160,7 +164,8 @@ public sealed class GroupPreferencePersistenceTests
             new MemoryConfigStore(config),
             new FakeImageClient([]),
             new FakeFileDialogService(),
-            config);
+            config,
+            new HistoryStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))));
 
         var changedProperties = new List<string?>();
         vm.PropertyChanged += (_, e) => changedProperties.Add(e.PropertyName);

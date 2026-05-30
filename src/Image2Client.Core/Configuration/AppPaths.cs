@@ -8,10 +8,12 @@ public sealed class AppPaths
     {
         ConfigDirectory = configDirectory;
         ConfigFile = Path.Combine(ConfigDirectory, "config.json");
+        HistoryDirectory = Path.Combine(ConfigDirectory, "history");
     }
 
     public string ConfigDirectory { get; }
     public string ConfigFile { get; }
+    public string HistoryDirectory { get; }
 
     public static AppPaths CreateDefault()
     {
